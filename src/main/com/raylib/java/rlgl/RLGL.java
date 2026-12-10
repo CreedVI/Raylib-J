@@ -2142,8 +2142,9 @@ public class RLGL {
                     glBindVertexArray(batch.vertexBuffer[batch.currentBuffer].vaoId);
                 }
 
-                // TODO: If no data changed on the CPU arrays there is no need to re-upload data to GPU,
-                // a flag can be used to detect changes but it would imply keeping a copy buffer and memcmp() both, does it worth it?
+                // NOTE: If no data changed on the CPU arrays there is no need to re-upload data to GPU,
+                // a flag can be used to detect changes but it would imply keeping a copy buffer and memcmp() both
+                // It was tested and the gain seemed to be minimal or nothing at all, probably driver already takes care of that
 
                 // Vertex positions buffer
                 glBindBuffer(GL_ARRAY_BUFFER, batch.vertexBuffer[batch.currentBuffer].vboId[0]);
@@ -2530,8 +2531,15 @@ public class RLGL {
         // Texture parameters configuration
         // NOTE: glTexParameteri does NOT affect texture uploading
         if (GRAPHICS_API_OPENGL_ES2) {
+            // Check if texture is power-of-two (POT)
+            boolean texIsPOT = false;
+
+            if (((width > 0) && ((width & (width - 1)) == 0)) && ((height > 0) && ((height & (height - 1)) == 0))) {
+                texIsPOT = true;
+            }
+
             // NOTE: OpenGL ES 2.0 with no GL_OES_texture_npot support (i.e. WebGL) has limited NPOT support, so CLAMP_TO_EDGE must be used
-            if (rlglData.getExtSupported().isTexNPOT()) {
+            if (texIsPOT || rlglData.getExtSupported().isTexNPOT()) {
                 glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);       // Set texture to repeat on x-axis
                 glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);       // Set texture to repeat on y-axis
             }
@@ -3854,9 +3862,9 @@ public class RLGL {
             glBindAttribLocation(programId, RL_DEFAULT_SHADER_ATTRIB_LOCATION_COLOR, RL_DEFAULT_SHADER_ATTRIB_NAME_COLOR);
             glBindAttribLocation(programId, RL_DEFAULT_SHADER_ATTRIB_LOCATION_TANGENT, RL_DEFAULT_SHADER_ATTRIB_NAME_TANGENT);
             glBindAttribLocation(programId, RL_DEFAULT_SHADER_ATTRIB_LOCATION_TEXCOORD2, RL_DEFAULT_SHADER_ATTRIB_NAME_TEXCOORD2);
+            glBindAttribLocation(programId, RL_DEFAULT_SHADER_ATTRIB_LOCATION_INSTANCETRANSFORM, RL_DEFAULT_SHADER_ATTRIB_NAME_INSTANCETRANSFORM);
             glBindAttribLocation(programId, RL_DEFAULT_SHADER_ATTRIB_LOCATION_BONEINDICES, RL_DEFAULT_SHADER_ATTRIB_NAME_BONEINDICES);
             glBindAttribLocation(programId, RL_DEFAULT_SHADER_ATTRIB_LOCATION_BONEWEIGHTS, RL_DEFAULT_SHADER_ATTRIB_NAME_BONEWEIGHTS);
-            glBindAttribLocation(programId, RL_DEFAULT_SHADER_ATTRIB_LOCATION_INSTANCETRANSFORM, RL_DEFAULT_SHADER_ATTRIB_NAME_INSTANCETRANSFORM);
 
             glLinkProgram(programId);
 
@@ -4589,7 +4597,7 @@ public class RLGL {
         }
         if (GRAPHICS_API_OPENGL_ES3) {
             defaultVShaderCode.append("#version 300 es                    \n");
-            defaultVShaderCode.append("precision mediump float            \n"); // Precision required for OpenGL ES3 (WebGL 2) (on some browsers)
+            defaultVShaderCode.append("precision highp float            \n"); // highp is mandatory in vertex shaders, mediump may run as fp16 and misplace vertices
             defaultVShaderCode.append("attribute vec3 vertexPosition;     \n");
             defaultVShaderCode.append("attribute vec2 vertexTexCoord;     \n");
             defaultVShaderCode.append("attribute vec4 vertexColor;        \n");
@@ -4598,7 +4606,7 @@ public class RLGL {
         }
         else if (GRAPHICS_API_OPENGL_ES2) {
             defaultVShaderCode.append("#version 100                       \n");
-            defaultVShaderCode.append("precision mediump float            \n"); // Precision required for OpenGL ES2 (WebGL) (on some browsers)
+            defaultVShaderCode.append("precision highp float            \n"); // highp is mandatory in vertex shaders, mediump may run as fp16 and misplace vertices
             defaultVShaderCode.append("attribute vec3 vertexPosition;     \n");
             defaultVShaderCode.append("attribute vec2 vertexTexCoord;     \n");
             defaultVShaderCode.append("attribute vec4 vertexColor;        \n");
@@ -4641,8 +4649,12 @@ public class RLGL {
             defaultFShaderCode.append("}                                  \n");
         }
         if (GRAPHICS_API_OPENGL_ES3) {
-            defaultFShaderCode.append("#version 300 es                       \n");
-            defaultFShaderCode.append("precision mediump float;           \n");     // Precision required for OpenGL ES3 (WebGL 2)
+            defaultFShaderCode.append("#version 300 es                    \n");
+            defaultFShaderCode.append("#ifdef GL_FRAGMENT_PRECISION_HIGH  \n");
+            defaultFShaderCode.append("precision highp float;             \n");
+            defaultFShaderCode.append("#else                              \n");
+            defaultFShaderCode.append("precision mediump float;           \n");
+            defaultFShaderCode.append("#endif                             \n");
             defaultFShaderCode.append("in vec2 fragTexCoord;              \n");
             defaultFShaderCode.append("in vec4 fragColor;                 \n");
             defaultFShaderCode.append("out vec4 finalColor;               \n");
@@ -4656,7 +4668,11 @@ public class RLGL {
         }
         else if (GRAPHICS_API_OPENGL_ES2) {
             defaultFShaderCode.append("#version 100                       \n");
-            defaultFShaderCode.append("precision mediump float;           \n");     // Precision required for OpenGL ES2 (WebGL)
+            defaultFShaderCode.append("#ifdef GL_FRAGMENT_PRECISION_HIGH  \n");
+            defaultFShaderCode.append("precision highp float;             \n");
+            defaultFShaderCode.append("#else                              \n");
+            defaultFShaderCode.append("precision mediump float;           \n");
+            defaultFShaderCode.append("#endif                             \n");
             defaultFShaderCode.append("varying vec2 fragTexCoord;         \n");
             defaultFShaderCode.append("varying vec4 fragColor;            \n");
             defaultFShaderCode.append("uniform sampler2D texture0;        \n");

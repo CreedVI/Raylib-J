@@ -1,6 +1,7 @@
 plugins {
     id 'java-library'
     id 'com.vanniktech.maven.publish' version "0.36.0"
+    id 'signing'
 }
 
 project.ext.lwjglVersion = "3.4.2"
@@ -29,7 +30,7 @@ switch (org.gradle.internal.os.OperatingSystem.current()) {
 }
 
 group = 'io.github.creedvi'
-version = '0.5.5'
+version = '0.5.62'
 
 repositories {
     mavenCentral()
@@ -122,4 +123,9 @@ mavenPublishing {
             developerConnection = "scm:git:ssh://git@github.com/CreedVI/Raylib-J.git"
         }
     }
+}
+
+signing {
+    useGpgCmd()
+    sign publishing.publications
 }
