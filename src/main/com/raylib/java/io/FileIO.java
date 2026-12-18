@@ -61,22 +61,12 @@ public class FileIO implements LoadFileDataCallback, SaveFileDataCallback, LoadF
     }
 
     /**
-     * Set custom file binary data loader.
-     * WARNING: Custom implementations will always take priority over default functions. To restore default file io functionality, set the callback to {@code null}
-     *
-     * @param fileDataCallback Implementation of {@code LoadFileDataCallback}
-     */
-    public void SetLoadFileDataCallback(LoadFileDataCallback fileDataCallback) {
-        this.loadFileDataCustomCallback = fileDataCallback;
-    }
-
-    /**
      * Load data from file into a buffer. <br/>
      * Files are located using path relative to the application's current directory.
      *
      * @param fileName Path and extension of file to read
      * @return {@code byte[]} of data loaded from file
-     * @throws IOException If file fails to load form disk
+     * @throws IOException If file fails to load from disk
      */
     @Override
     public byte[] LoadFileData(String fileName) throws IOException {
@@ -118,23 +108,13 @@ public class FileIO implements LoadFileDataCallback, SaveFileDataCallback, LoadF
     }
 
     /**
-     * Set custom file binary data saver.
-     * WARNING: Custom implementations will always take priority over default functions. To restore default file io functionality, set the callback to {@code null}
-     *
-     * @param fileDataCallback Implementation of {@code SaveFileDataCallback}
-     */
-    public void SetSaveFileDataCallback(SaveFileDataCallback fileDataCallback) {
-        this.saveFileDataCustomCallback = fileDataCallback;
-    }
-
-    /**
-     * Save data to file from buffer.<br/>
-     * Files are located using path relative to the application's current directory.
+     * Save data to a file from the buffer.<br/>
+     * Files are located using a path relative to the application's current directory.
      *
      * @param fileName Path and extension of where the file should be created
      * @param data     Buffer of bytes to be written
      * @return {@code true} on successful file write
-     * @throws IOException If file fails to write to disk
+     * @throws IOException If the file fails to write to disk
      */
     @Override
     public boolean SaveFileData(String fileName, byte[] data) throws IOException {
@@ -182,23 +162,17 @@ public class FileIO implements LoadFileDataCallback, SaveFileDataCallback, LoadF
         }
     }
 
-    /**
-     * Set custom file text data loader.
-     * WARNING: Custom implementations will always take priority over default functions. To restore default file io functionality, set the callback to {@code null}
-     *
-     * @param fileTextCallback Implementation of {@code LoadFileTextCallback}
-     */
-    public void SetLoadFileTextCallback(LoadFileTextCallback fileTextCallback) {
-        this.loadFileTextCustomCallback = fileTextCallback;
+    public boolean ExportDataAsCode(byte[] data, int dataSize, String fileName) {
+        throw new UnsupportedOperationException("Not implemented");
     }
 
     /**
-     * Load data from file as a String <br/>
-     * Files are located using path relative to the application's current directory.
+     * Load data from a file as a String <br/>
+     * Files are located using the path relative to the application's current directory.
      *
-     * @param fileName name and extension of file to be loaded
-     * @return {@code String} of text loaded from file
-     * @throws IOException If file fails to load form disk
+     * @param fileName name and extension of the file to be loaded
+     * @return {@code String} of text loaded from the file
+     * @throws IOException If the file fails to load from the disk
      */
     @Override
     public String LoadFileText(String fileName) throws IOException {
@@ -232,24 +206,24 @@ public class FileIO implements LoadFileDataCallback, SaveFileDataCallback, LoadF
     }
 
     /**
-     * Set custom file text data saver. <br/>
-     * WARNING: Custom implementations will always take priority over default functions. To restore default file io functionality, set the callback to {@code null}
+     * Unload file text data. <br/>
+     * This method is used to free memory allocated by {@link #LoadFileText(String)}.
      *
-     * @param fileTextCallback Implementation of {@code LoadFileTextCallback}
+     * @param text String to be unloaded
      */
-    public void SetSaveFileTextCallback(SaveFileTextCallback fileTextCallback) {
-        this.saveFileTextCustomCallback = fileTextCallback;
+    public void UnloadFileText(String text) {
+        text = null;
     }
 
     /**
      * Save data as text to file. <br/>
-     * Files are located using path relative to the application's current directory.
+     * Files are located using the path relative to the application's current directory.
      * If the file exists on disk, it will be overwritten
      *
      * @param fileName Name and extension of the file to be saved.
      * @param text     String to be written to file
      * @return {@code true} on successful file write
-     * @throws IOException If file fails to write to disk
+     * @throws IOException If the file fails to write to disk
      */
     @Override
     public boolean SaveFileText(String fileName, String text) throws IOException {
@@ -298,6 +272,47 @@ public class FileIO implements LoadFileDataCallback, SaveFileDataCallback, LoadF
     }
 
     /**
+     * Set a custom file binary data loader.
+     * WARNING: Custom implementations will always take priority over default functions. To restore default file io functionality, set the callback to {@code null}
+     *
+     * @param fileDataCallback Implementation of {@code LoadFileDataCallback}
+     */
+    public void SetLoadFileDataCallback(LoadFileDataCallback fileDataCallback) {
+        this.loadFileDataCustomCallback = fileDataCallback;
+    }
+
+    /**
+     * Set custom file binary data saver.
+     * WARNING: Custom implementations will always take priority over default functions. To restore default file io functionality, set the callback to {@code null}
+     *
+     * @param fileDataCallback Implementation of {@code SaveFileDataCallback}
+     */
+    public void SetSaveFileDataCallback(SaveFileDataCallback fileDataCallback) {
+        this.saveFileDataCustomCallback = fileDataCallback;
+    }
+
+    /**
+     * Set custom file text data loader.
+     * WARNING: Custom implementations will always take priority over default functions. To restore default file io functionality, set the callback to {@code null}
+     *
+     * @param fileTextCallback Implementation of {@code LoadFileTextCallback}
+     */
+    public void SetLoadFileTextCallback(LoadFileTextCallback fileTextCallback) {
+        this.loadFileTextCustomCallback = fileTextCallback;
+    }
+
+    /**
+     * Set custom file text data saver. <br/>
+     * WARNING: Custom implementations will always take priority over default functions. To restore default file io functionality, set the callback to {@code null}
+     *
+     * @param fileTextCallback Implementation of {@code LoadFileTextCallback}
+     */
+    public void SetSaveFileTextCallback(SaveFileTextCallback fileTextCallback) {
+        this.saveFileTextCustomCallback = fileTextCallback;
+    }
+
+
+    /**
      * Rename file
      * @param fileName Original name of the file
      * @param fileRename Name the file should be set to
@@ -339,8 +354,8 @@ public class FileIO implements LoadFileDataCallback, SaveFileDataCallback, LoadF
 
     /**
      * Copy file from one path to another
-     * @param srcPath Source path of file to copy
-     * @param dstPath Destination to paste source file
+     * @param srcPath Source path of the file to copy
+     * @param dstPath Destination to paste the source file
      * @return {@code true} if file operation is successful
      */
     public boolean FileCopy(String srcPath, String dstPath) {
@@ -423,6 +438,14 @@ public class FileIO implements LoadFileDataCallback, SaveFileDataCallback, LoadF
         return result;
     }
 
+    /**
+     * Find text index position inside a file. <br/>
+     * This method is used to find the index of a specific string within a file.
+     *
+     * @param fileName File name
+     * @param search String to be searched
+     * @return Index position or -1 if not found
+     */
     public int FileTextFindIndex(String fileName, String search) {
         int result = -1;
 
@@ -455,6 +478,18 @@ public class FileIO implements LoadFileDataCallback, SaveFileDataCallback, LoadF
     }
 
     /**
+     * Check if directory exists <br/>
+     * NOTE: Extensions checking is not case-sensitive
+     *
+     * @param directoryName
+     * @return
+     */
+    public boolean DirectoryExists(String directoryName) {
+        File tmp = new File(directoryName);
+        return tmp.isDirectory();
+    }
+
+    /**
      * Check file extension <br/>
      * NOTE: Extensions checking is not case-sensitive
      *
@@ -475,16 +510,9 @@ public class FileIO implements LoadFileDataCallback, SaveFileDataCallback, LoadF
         return result;
     }
 
-    /**
-     * Check if directory exists <br/>
-     * NOTE: Extensions checking is not case-sensitive
-     *
-     * @param directoryName
-     * @return
-     */
-    public boolean DirectoryExists(String directoryName) {
-        File tmp = new File(directoryName);
-        return tmp.isDirectory();
+    public boolean IsFileHidden(String filePath) {
+        File file = new File(filePath);
+        return file.isHidden();
     }
 
     /**
@@ -524,10 +552,6 @@ public class FileIO implements LoadFileDataCallback, SaveFileDataCallback, LoadF
         return fileName.substring(fileName.lastIndexOf('.'));
     }
 
-    public String strptrbrk(String string, String charset) {
-        int right = string.lastIndexOf(charset);
-        return string.substring(right, right + charset.length());
-    }
 
     /**
      * Get filename for a path string
@@ -600,7 +624,7 @@ public class FileIO implements LoadFileDataCallback, SaveFileDataCallback, LoadF
     /**
      * Get current working directory
      *
-     * @return Location from where the application was initialised
+     * @return Location from where the application was initialized
      */
     public String GetWorkingDirectory() {
         return System.getProperty("user.dir") + "/";
@@ -622,6 +646,43 @@ public class FileIO implements LoadFileDataCallback, SaveFileDataCallback, LoadF
         }
     }
 
+    public int MakeDirectory(String dirPath) {
+        throw new UnsupportedOperationException("Not implemented");
+    }
+
+    // ChangeDirectory
+    public boolean ChangeDirectory(String dirPath) {
+        if (DirectoryExists(dirPath)) {
+            this.basePath = dirPath;
+            context.tracelog.TRACELOG(LOG_INFO, "SYSTEM: Working Directory: %s", dirPath);
+            return true;
+        }
+        else {
+            context.tracelog.TRACELOG(LOG_WARNING, "SYSTEM: Failed to change to directory: %s", dirPath);
+            return false;
+        }
+    }
+
+    public boolean IsPathFile(String path) {
+        File file = new File(path);
+        return file.isFile();
+    }
+
+    public boolean IsPathDirectory(String path) {
+        File file = new File(path);
+        return file.isDirectory();
+    }
+
+    public boolean IsPathAbsolute(String path) {
+        File file = new File(path);
+        return file.isAbsolute();
+    }
+
+    public boolean IsFileNameValid(String fileName) {
+        File file = new File(fileName);
+        return file.getName().matches("[^\\\\/:*?\"<>|]+");
+    }
+
     /**
      * Get filenames in a directory path (max 512 files)
      *
@@ -633,6 +694,7 @@ public class FileIO implements LoadFileDataCallback, SaveFileDataCallback, LoadF
     }
 
     /**
+     * Get filenames in a directory path with extended parameters
      *
      * @param basePath
      * @param filter
@@ -682,18 +744,6 @@ public class FileIO implements LoadFileDataCallback, SaveFileDataCallback, LoadF
         }
     }
 
-    // ChangeDirectory
-    public boolean ChangeDirectory(String dirPath) {
-        if (DirectoryExists(dirPath)) {
-            this.basePath = dirPath;
-            context.tracelog.TRACELOG(LOG_INFO, "SYSTEM: Working Directory: %s", dirPath);
-            return true;
-        }
-        else {
-            context.tracelog.TRACELOG(LOG_WARNING, "SYSTEM: Failed to change to directory: %s", dirPath);
-            return false;
-        }
-    }
 
     /**
      * Check if a file has been dropped into window
@@ -794,6 +844,11 @@ public class FileIO implements LoadFileDataCallback, SaveFileDataCallback, LoadF
         }
 
         return files;
+    }
+
+    public String strptrbrk(String string, String charset) {
+        int right = string.lastIndexOf(charset);
+        return string.substring(right, right + charset.length());
     }
 
 }

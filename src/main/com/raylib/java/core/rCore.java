@@ -8,6 +8,7 @@ import com.raylib.java.core.input.Mouse;
 import com.raylib.java.core.platforms.Desktop;
 import com.raylib.java.core.platforms.Platform;
 import com.raylib.java.core.tracelog.TraceLog;
+import com.raylib.java.gestures.GestureEvent;
 import com.raylib.java.structs.*;
 import com.raylib.java.core.rcamera.Camera2D;
 import com.raylib.java.core.rcamera.Camera3D;
@@ -26,10 +27,11 @@ import java.util.zip.InflaterInputStream;
 
 import static com.raylib.java.Config.ConfigFlag.*;
 import static com.raylib.java.Config.*;
+import static com.raylib.java.core.input.Gamepad.GamepadAxis.GAMEPAD_AXIS_LEFT_TRIGGER;
+import static com.raylib.java.core.input.Gamepad.GamepadAxis.GAMEPAD_AXIS_RIGHT_TRIGGER;
 import static com.raylib.java.core.input.Keyboard.KEY_F12;
 import static com.raylib.java.core.input.Keyboard.KEY_ESCAPE;
-import static com.raylib.java.core.tracelog.TraceLog.TracelogType.LOG_INFO;
-import static com.raylib.java.core.tracelog.TraceLog.TracelogType.LOG_WARNING;
+import static com.raylib.java.core.tracelog.TraceLog.TracelogType.*;
 import static com.raylib.java.gestures.GestureEvent.Gesture.GESTURE_NONE;
 import static com.raylib.java.rlgl.RLGL.*;
 import static com.raylib.java.rlgl.RLGL.rlBlendMode.BLEND_ALPHA;
@@ -139,7 +141,7 @@ public class rCore {
     public final Input input;
     public final Time time;
 
-    ArrayList<AutomationEvent> currentEventList;
+    AutomationEventList currentEventList;
     int eventCount = 0;                 // Events count
     public boolean automationEventPlaying = false;      // Play events
     public boolean automationEventRecording = false;    // Record events
@@ -165,8 +167,7 @@ public class rCore {
         this.input = new Input();
         this.time = new Time();
         this.random = new Random();
-        this.currentEventList = new ArrayList<>();
-        this.platform = new Desktop(context, window, input);
+        this.currentEventList = new AutomationEventList();
     }
 
     /**
@@ -205,6 +206,7 @@ public class rCore {
 
         if (PLATFORM_DESKTOP) {
             context.tracelog.TRACELOG(LOG_INFO, "Platform backend: DESKTOP (GLFW)");
+            this.SetPlatform(new Desktop(context));
         }
         /*
         TODO: ..?
@@ -2071,8 +2073,8 @@ public class rCore {
 
             encodedData[j++] = (byte) base64encodeTable[(triple >> 3 * 6) & 0x3F];
             encodedData[j++] = (byte) base64encodeTable[(triple >> 2 * 6) & 0x3F];
-            encodedData[j++] = (byte) base64encodeTable[(triple >> 1 * 6) & 0x3F];
-            encodedData[j++] = (byte) base64encodeTable[(triple >> 0 * 6) & 0x3F];
+            encodedData[j++] = (byte) base64encodeTable[(triple >> 6) & 0x3F];
+            encodedData[j++] = (byte) base64encodeTable[(triple >> 0) & 0x3F];
         }
 
         for (int i = 0; i < modTable[data.length % 3]; i++) {
@@ -2242,357 +2244,298 @@ public class rCore {
     // Module Functions Definition: Automation Events Recording and Playing
     //----------------------------------------------------------------------------------
 
-    // NOTE: Loading happens over AutomationEvent *events
-    public void LoadAutomationEvents(String fileName) {
-        //unsigned char fileId[4] = { 0 };
+    /**
+     * Load automation events list from file, NULL for empty list, capacity = MAX_AUTOMATION_EVENTS
+     */
+    public AutomationEventList LoadAutomationEventList(String fileName) {
+        // Allocate and empty automation event list, ready to record new events
+        AutomationEventList list = new AutomationEventList();
 
-        // Load binary
-        /*
-        FILE *repFile = fopen(fileName, "rb");
-        fread(fileId, 4, 1, repFile);
-
-        if ((fileId[0] == 'r') && (fileId[1] == 'E') && (fileId[2] == 'P') && (fileId[1] == ' '))
-        {
-            fread(&eventCount, sizeof(int), 1, repFile);
-            TraceLog(LOG_WARNING, "Events loaded: %i\n", eventCount);
-            fread(events, sizeof(AutomationEvent), eventCount, repFile);
-        }
-
-        fclose(repFile);
-        */
-
-        // Load events (text file)
-        String[] repFile = new String[0];
-        try {
-            repFile = context.files.LoadFileText(fileName).split("\n");
-        }
-        catch (IOException e) {
-            e.printStackTrace();
-        }
-
-        if (repFile != null) {
-            int count = 0;
-
-            while (count < repFile.length) {
-                if (repFile[count].charAt(0) == 'c' && !repFile[count].contains("#")) {
-                    eventCount = Integer.parseInt(repFile[count].substring(2));
+        if(SUPPORT_AUTOMATION_EVENTS) {
+            if(fileName == null) {
+                context.tracelog.TRACELOG(LOG_INFO, "AUTOMATION: New empty events list loaded successfully");
+            }
+            else {
+                // Load automation events file (binary)
+                /*
+                //int dataSize = 0;
+                //unsigned char *data = LoadFileData(fileName, &dataSize);
+        
+                FILE *raeFile = fopen(fileName, "rb");
+                unsigned char fileId[4] = { 0 };
+        
+                fread(fileId, 1, 4, raeFile);
+        
+                if ((fileId[0] == 'r') && (fileId[1] == 'A') && (fileId[2] == 'E') && (fileId[1] == ' '))
+                {
+                    fread(&eventCount, sizeof(int), 1, raeFile);
+                    TRACELOG(LOG_WARNING, "Events loaded: %d\n", eventCount);
+                    fread(events, sizeof(AutomationEvent), eventCount, raeFile);
                 }
-                else if (repFile[count].charAt(0) == 'e') {
-                    String[] eLine = repFile[count].split(" ");
-                    currentEventList.get(count).frame = Integer.parseInt(eLine[1]);
-                    currentEventList.get(count).type = Integer.parseInt(eLine[2]);
-                    currentEventList.get(count).params[0] = Integer.parseInt(eLine[3]);
-                    currentEventList.get(count).params[1] = Integer.parseInt(eLine[4]);
-                    currentEventList.get(count).params[2] = Integer.parseInt(eLine[5]);
+        
+                fclose(raeFile);
+                */
 
-                    count++;
+                // Load events file (text)
+                //unsigned char *buffer = LoadFileText(fileName);
+                String fileText = null;
+                try {
+                    fileText = context.files.LoadFileText(fileName);
+                } catch(IOException e) {
+                    context.tracelog.TRACELOG(LOG_WARNING, "AUTOMATION: [%s] Issue reading file", fileName);
                 }
 
-            }
+                if(fileText != null) {
+                    int counter = 0;
+                    Scanner scanner = new Scanner(fileText);
+                    String eventDesc;
+                    String buffer;
 
-            if (count != eventCount) {
-                context.tracelog.TRACELOG(LOG_WARNING, "Events count provided is different than count");
-            }
+                    while(scanner.hasNextLine()) {
+                        buffer = scanner.nextLine();
+                        switch(buffer.charAt(0)) {
+                            case 'c':
+                                scanner.useDelimiter("c *");
+                                list.count = scanner.nextInt();
+                                break;
+                            case 'e':
+                                if(counter < list.capacity) {
+                                    scanner.useDelimiter("e *");
+                                    list.events[counter].frame = scanner.nextInt();
+                                    list.events[counter].type = scanner.nextInt();
+                                    list.events[counter].params[0] = scanner.nextInt();
+                                    list.events[counter].params[1] = scanner.nextInt();
+                                    list.events[counter].params[2] = scanner.nextInt();
+                                    list.events[counter].params[3] = scanner.nextInt();
+                                    eventDesc = scanner.next();
+                                    counter++;
+                                }
+                                else {
+                                    context.tracelog.TRACELOG(LOG_WARNING, "AUTOMATION: Event goes beyond automated list capacity (MAX: %d): %s", list.capacity, buffer);
+                                }
+                                break;
+                            default:
+                                break;
+                        }
+                        scanner.nextLine();
+                    }
 
+                    if(counter != list.count) {
+                        context.tracelog.TRACELOG(LOG_WARNING, "AUTOMATION: Events read from file [%d] do not mach event count specified [%d]", counter, list.count);
+                        list.count = counter;
+                    }
+
+                    scanner.close();
+
+                    context.tracelog.TRACELOG(LOG_INFO, "AUTOMATION: Events file loaded successfully");
+                }
+
+                context.tracelog.TRACELOG(LOG_INFO, "AUTOMATION: Events loaded from file: %d", list.count);
+
+            }
         }
-
-        context.tracelog.TRACELOG(LOG_WARNING, "Events loaded: " + eventCount);
+        return list;
     }
 
-    /**
-     * Export recorded events into a file
-     *
-     * @param fileName
-     */
-    public void ExportAutomationEvents(String fileName) {
-        // Save as binary
-        /*
-        FILE *repFile = fopen(fileName, "wb");
-        fwrite(fileId, 4, 1, repFile);
-        fwrite(&eventCount, sizeof(int), 1, repFile);
-        fwrite(events, sizeof(AutomationEvent), eventCount, repFile);
-        fclose(repFile);
-        */
+    // Unload automation events list from file
+    public void UnloadAutomationEventList(AutomationEventList list) {
+        if(SUPPORT_AUTOMATION_EVENTS) {
+            list.events = null;
+        }
+    }
 
-        // Export events as text
-        StringBuilder repFileText = new StringBuilder();
+    // Export automation events list as text file
+    public boolean ExportAutomationEventList(AutomationEventList list, String fileName) {
+        boolean result = false;
 
-        if (fileName != null && !fileName.isBlank()) {
-            repFileText.append("# Automation events list\n");
-            repFileText.append("#    c <events_count>\n");
-            repFileText.append("#    e <frame> <event_type> <param0> <param1> <param2> // <event_type_name>\n");
+        if (SUPPORT_AUTOMATION_EVENTS) {
+            // Export events as binary file
+            // NOTE: Code not used, only for reference if required in the future
+            /*
+            if (list.count > 0)
+            {
+                int binarySize = 4 + sizeof(int) + sizeof(AutomationEvent)*list.count;
+                unsigned char *binBuffer = (unsigned char *)RL_CALLOC(binarySize, 1);
+                int offset = 0;
+                memcpy(binBuffer + offset, "rAE ", 4);
+                offset += 4;
+                memcpy(binBuffer + offset, &list.count, sizeof(int));
+                offset += sizeof(int);
+                memcpy(binBuffer + offset, list.events, sizeof(AutomationEvent)*list.count);
+                offset += sizeof(AutomationEvent)*list.count;
 
-            repFileText.append("c ").append(eventCount).append("\n");
-            for (int i = 0; i < eventCount; i++) {
-                repFileText.append("e ").append(currentEventList.get(i).frame).append(" ").append(currentEventList.get(i).type)
-                        .append(" ").append(currentEventList.get(i).params[0]).append(" ").append(currentEventList.get(i).params[1])
-                        .append(" ").append(currentEventList.get(i).params[2]).append(" // ").append(AutomationEvent.EventType.values()[currentEventList.get(i).type].name().toLowerCase())
-                        .append("\n");
+                result = SaveFileData(TextFormat("%s.rae",fileName), binBuffer, binarySize);
+                RL_FREE(binBuffer);
+            }
+            */
+
+            // Export events as text
+            // NOTE: Save to memory buffer and SaveFileText()
+            StringBuilder txtData = new StringBuilder();
+            // 256 characters per line plus some header
+            txtData.append("#\n");
+            txtData.append("# Automation events exporter v1.0 - raylib automation events list\n");
+            txtData.append("#\n");
+            txtData.append("#    c <events_count>\n");
+            txtData.append("#    e <frame> <event_type> <param0> <param1> <param2> <param3> // <event_type_name>\n");
+            txtData.append("#\n");
+            txtData.append("# more info and bugs-report:  github.com/raysan5/raylib\n");
+            txtData.append("# feedback and support:       ray[at]raylib.com\n");
+            txtData.append("#\n");
+            txtData.append("# Copyright (c) 2023-2026 Ramon Santamaria (@raysan5)\n");
+            txtData.append("#\n\n");
+
+            // Add events data
+            txtData.append(String.format("c %d\n", list.count));
+            for(int i = 0; i < list.count; i++) {
+                txtData.append(
+                        String.format("e %d %d %d %d %d %d // Event: %s\n",
+                                list.events[i].frame,
+                                list.events[i].type,
+                                list.events[i].params[0],
+                                list.events[i].params[1],
+                                list.events[i].params[2],
+                                list.events[i].params[3],
+                                AutomationEvent.EventType.values()[list.events[i].type].name()
+                        )
+                );
             }
 
+            // NOTE: Text data size exported is determined by '\0' (NULL) character
             try {
-                context.files.SaveFileText(fileName, repFileText.toString());
+                result = context.files.SaveFileText(fileName, txtData.toString());
+            } catch(IOException e) {
+                context.tracelog.TRACELOG(LOG_ERROR, "Failed to save automation events to file: " + fileName);
             }
-            catch (IOException e) {
-                e.printStackTrace();
-            }
-
         }
+
+        return result;
     }
 
     /**
-     * Check event in current frame and save into the events[i] array
+     * Setup automation event list to record to
+     *
+     * @param list
      */
-    public void RecordAutomationEvent() {
-        for (int key = 0; key < MAX_KEYBOARD_KEYS; key++) {
-            // INPUT_KEY_UP (only saved once)
-            if (input.keyboard.previousKeyState[key] && !input.keyboard.currentKeyState[key]) {
-                currentEventList.get(eventCount).frame = time.frameCounter;
-                currentEventList.get(eventCount).type = INPUT_KEY_UP.ordinal();
-                currentEventList.get(eventCount).params[0] = key;
-                currentEventList.get(eventCount).params[1] = 0;
-                currentEventList.get(eventCount).params[2] = 0;
-
-                context.tracelog.TRACELOG(LOG_INFO, "[" + currentEventList.get(eventCount).frame + "] INPUT_KEY_UP: " + currentEventList.get(eventCount).params[0] + ", " + currentEventList.get(eventCount).params[1] + ", " + currentEventList.get(eventCount).params[2]);
-                eventCount++;
-            }
-
-            // INPUT_KEY_DOWN
-            if (input.keyboard.currentKeyState[key]) {
-                currentEventList.get(eventCount).frame = time.frameCounter;
-                currentEventList.get(eventCount).type = INPUT_KEY_DOWN.ordinal();
-                currentEventList.get(eventCount).params[0] = key;
-                currentEventList.get(eventCount).params[1] = 0;
-                currentEventList.get(eventCount).params[2] = 0;
-
-                context.tracelog.TRACELOG(LOG_INFO, "[" + currentEventList.get(eventCount).frame + "] INPUT_KEY_DOWN: " + currentEventList.get(eventCount).params[0] + ", " + currentEventList.get(eventCount).params[1] + ", " + currentEventList.get(eventCount).params[2]);
-                eventCount++;
-            }
-        }
-
-        for (int button = 0; button < MAX_MOUSE_BUTTONS; button++) {
-            // INPUT_MOUSE_BUTTON_UP
-            if (input.mouse.previousButtonState[button] == 1 && !(input.mouse.currentButtonState[button] == 1)) {
-                currentEventList.get(eventCount).frame = time.frameCounter;
-                currentEventList.get(eventCount).type = INPUT_MOUSE_BUTTON_UP.ordinal();
-                currentEventList.get(eventCount).params[0] = button;
-                currentEventList.get(eventCount).params[1] = 0;
-                currentEventList.get(eventCount).params[2] = 0;
-
-                context.tracelog.TRACELOG(LOG_INFO, "[" + currentEventList.get(eventCount).frame + "] INPUT_MOUSE_BUTTON_UP: " + currentEventList.get(eventCount).params[0] + ", " + currentEventList.get(eventCount).params[1] + ", " + currentEventList.get(eventCount).params[2]);
-                eventCount++;
-            }
-
-            // INPUT_MOUSE_BUTTON_DOWN
-            if (input.mouse.currentButtonState[button] == 1) {
-                currentEventList.get(eventCount).frame = time.frameCounter;
-                currentEventList.get(eventCount).type = INPUT_MOUSE_BUTTON_DOWN.ordinal();
-                currentEventList.get(eventCount).params[0] = button;
-                currentEventList.get(eventCount).params[1] = 0;
-                currentEventList.get(eventCount).params[2] = 0;
-
-                context.tracelog.TRACELOG(LOG_INFO, "[" + currentEventList.get(eventCount).frame + "] INPUT_MOUSE_BUTTON_DOWN: " + currentEventList.get(eventCount).params[0] + ", " + currentEventList.get(eventCount).params[1] + ", " + currentEventList.get(eventCount).params[2]);
-                eventCount++;
-            }
-        }
-
-        // INPUT_MOUSE_POSITION (only saved if changed)
-        if (((int) input.mouse.currentPosition.x != (int) input.mouse.previousPosition.x) || ((int) input.mouse.currentPosition.y != (int) input.mouse.previousPosition.y)) {
-            currentEventList.get(eventCount).frame = time.frameCounter;
-            currentEventList.get(eventCount).type = INPUT_MOUSE_POSITION.ordinal();
-            currentEventList.get(eventCount).params[0] = (int) input.mouse.currentPosition.x;
-            currentEventList.get(eventCount).params[1] = (int) input.mouse.currentPosition.y;
-            currentEventList.get(eventCount).params[2] = 0;
-
-            context.tracelog.TRACELOG(LOG_INFO, "[" + currentEventList.get(eventCount).frame + "] INPUT_MOUSE_POSITION: " + currentEventList.get(eventCount).params[0] + ", " + currentEventList.get(eventCount).params[1] + ", " + currentEventList.get(eventCount).params[2]);
-            eventCount++;
-        }
-
-        // INPUT_MOUSE_WHEEL_MOTION
-        if (input.mouse.currentWheelMove != input.mouse.previousWheelMove) {
-            currentEventList.get(eventCount).frame = time.frameCounter;
-            currentEventList.get(eventCount).type = INPUT_MOUSE_WHEEL_MOTION.ordinal();
-            currentEventList.get(eventCount).params[0] = (int) input.mouse.currentWheelMove.x;
-            currentEventList.get(eventCount).params[1] = (int) input.mouse.currentWheelMove.y;
-            currentEventList.get(eventCount).params[2] = 0;
-
-            context.tracelog.TRACELOG(LOG_INFO, "[" + currentEventList.get(eventCount).frame + "] INPUT_MOUSE_WHEEL_MOTION: " + currentEventList.get(eventCount).params[0] + ", " + currentEventList.get(eventCount).params[1] + ", " + currentEventList.get(eventCount).params[2]);
-            eventCount++;
-        }
-
-        for (int id = 0; id < MAX_TOUCH_POINTS; id++) {
-            // INPUT_TOUCH_UP
-            if (input.touch.previousTouchState[id] && !input.touch.currentTouchState[id]) {
-                currentEventList.get(eventCount).frame = time.frameCounter;
-                currentEventList.get(eventCount).type = INPUT_TOUCH_UP.ordinal();
-                currentEventList.get(eventCount).params[0] = id;
-                currentEventList.get(eventCount).params[1] = 0;
-                currentEventList.get(eventCount).params[2] = 0;
-
-                context.tracelog.TRACELOG(LOG_INFO, "[" + currentEventList.get(eventCount).frame + "] INPUT_TOUCH_UP: " + currentEventList.get(eventCount).params[0] + ", " + currentEventList.get(eventCount).params[1] + ", " + currentEventList.get(eventCount).params[2]);
-                eventCount++;
-            }
-
-            // INPUT_TOUCH_DOWN
-            if (input.touch.currentTouchState[id]) {
-                currentEventList.get(eventCount).frame = time.frameCounter;
-                currentEventList.get(eventCount).type = INPUT_TOUCH_DOWN.ordinal();
-                currentEventList.get(eventCount).params[0] = id;
-                currentEventList.get(eventCount).params[1] = 0;
-                currentEventList.get(eventCount).params[2] = 0;
-
-                context.tracelog.TRACELOG(LOG_INFO, "[" + currentEventList.get(eventCount).frame + "] INPUT_TOUCH_DOWN: " + currentEventList.get(eventCount).params[0] + ", " + currentEventList.get(eventCount).params[1] + ", " + currentEventList.get(eventCount).params[2]);
-                eventCount++;
-            }
-
-            // INPUT_TOUCH_POSITION
-            // TODO: It requires the id!
-            /*
-            if (((int)input.touch.currentPosition[id].x != (int)input.touch.previousPosition[id].x) || ((int)input.touch.currentPosition[id].y != (int)input.touch.previousPosition[id].y)) {
-                currentEventList.get(eventCount).frame = time.frameCounter;
-                currentEventList.get(eventCount).type = INPUT_TOUCH_POSITION;
-                currentEventList.get(eventCount).params[0] = id;
-                currentEventList.get(eventCount).params[1] = (int)input.touch.currentPosition[id].x;
-                currentEventList.get(eventCount).params[2] = (int)input.touch.currentPosition[id].y;
-
-                context.logger.logger(LOG_INFO, "[%i] INPUT_TOUCH_POSITION: %i, %i, %i", currentEventList.get(eventCount).frame, currentEventList.get(eventCount).params[0], currentEventList.get(eventCount).params[1], currentEventList.get(eventCount).params[2]);
-                eventCount++;
-            }
-            */
-        }
-
-        for (int gamepad = 0; gamepad < MAX_GAMEPADS; gamepad++) {
-            // INPUT_GAMEPAD_CONNECT
-            /*
-            if ((input.gamepad.currentState[gamepad] != input.gamepad.previousState[gamepad]) && (input.gamepad.currentState[gamepad] == true)) {
-                // Check if changed to ready
-                // TODO: Save gamepad connect event
-            }
-            */
-
-            // INPUT_GAMEPAD_DISCONNECT
-            /*
-            if ((input.gamepad.currentState[gamepad] != input.gamepad.previousState[gamepad]) && (input.gamepad.currentState[gamepad] == false)) {
-                // Check if changed to not-ready
-                // TODO: Save gamepad disconnect event
-            }
-            */
-
-            for (int button = 0; button < MAX_GAMEPAD_BUTTONS; button++) {
-                // INPUT_GAMEPAD_BUTTON_UP
-                if (input.gamepad[gamepad].getPreviousButtonState()[button] == 1 && !(input.gamepad[gamepad].getCurrentButtonState()[button] == 1)) {
-                    currentEventList.get(eventCount).frame = time.frameCounter;
-                    currentEventList.get(eventCount).type = INPUT_GAMEPAD_BUTTON_UP.ordinal();
-                    currentEventList.get(eventCount).params[0] = gamepad;
-                    currentEventList.get(eventCount).params[1] = button;
-                    currentEventList.get(eventCount).params[2] = 0;
-
-                    context.tracelog.TRACELOG(LOG_INFO, "[" + currentEventList.get(eventCount).frame + "] INPUT_GAMEPAD_BUTTON_UP: " + currentEventList.get(eventCount).params[0] + ", " + currentEventList.get(eventCount).params[1] + ", " + currentEventList.get(eventCount).params[2]);
-                    eventCount++;
-                }
-
-                // INPUT_GAMEPAD_BUTTON_DOWN
-                if (input.gamepad[gamepad].getCurrentButtonState()[button] == 1) {
-                    currentEventList.get(eventCount).frame = time.frameCounter;
-                    currentEventList.get(eventCount).type = INPUT_GAMEPAD_BUTTON_DOWN.ordinal();
-                    currentEventList.get(eventCount).params[0] = gamepad;
-                    currentEventList.get(eventCount).params[1] = button;
-                    currentEventList.get(eventCount).params[2] = 0;
-
-                    context.tracelog.TRACELOG(LOG_INFO, "[" + currentEventList.get(eventCount).frame + "] INPUT_GAMEPAD_BUTTON_DOWN: " + currentEventList.get(eventCount).params[0] + ", " + currentEventList.get(eventCount).params[1] + ", " + currentEventList.get(eventCount).params[2]);
-                    eventCount++;
-                }
-            }
-
-            for (int axis = 0; axis < MAX_GAMEPAD_AXIS; axis++) {
-                // INPUT_GAMEPAD_AXIS_MOTION
-                if (input.gamepad[gamepad].getAxisState()[axis] > 0.1f) {
-                    currentEventList.get(eventCount).frame = time.frameCounter;
-                    currentEventList.get(eventCount).type = INPUT_GAMEPAD_AXIS_MOTION.ordinal();
-                    currentEventList.get(eventCount).params[0] = gamepad;
-                    currentEventList.get(eventCount).params[1] = axis;
-                    currentEventList.get(eventCount).params[2] = (int) (input.gamepad[gamepad].getAxisState()[axis] * 32768.0f);
-
-                    context.tracelog.TRACELOG(LOG_INFO, "[" + currentEventList.get(eventCount).frame + "] INPUT_GAMEPAD_AXIS_MOTION: " + currentEventList.get(eventCount).params[0] + ", " + currentEventList.get(eventCount).params[1] + ", " + currentEventList.get(eventCount).params[2]);
-                    eventCount++;
-                }
-            }
-        }
-
-        // INPUT_GESTURE
-        if (context.gestures.gesturesData.current != GESTURE_NONE) {
-            currentEventList.get(eventCount).frame = time.frameCounter;
-            currentEventList.get(eventCount).type = INPUT_GESTURE.ordinal();
-            currentEventList.get(eventCount).params[0] = context.gestures.gesturesData.current.getFlag();
-            currentEventList.get(eventCount).params[1] = 0;
-            currentEventList.get(eventCount).params[2] = 0;
-
-            context.tracelog.TRACELOG(LOG_INFO, "[" + currentEventList.get(eventCount).frame + "] INPUT_GESTURE: " + currentEventList.get(eventCount).params[0] + ", " + currentEventList.get(eventCount).params[1] + ", " + currentEventList.get(eventCount).params[2]);
-            eventCount++;
+    public void SetAutomationEventList(AutomationEventList list) {
+        if(SUPPORT_AUTOMATION_EVENTS) {
+            currentEventList = list;
         }
     }
 
     /**
-     * Play automation event
+     * Set automation event internal base frame to start recording
      *
      * @param frame
      */
-    public void PlayAutomationEvent(int frame) {
-        for (int i = 0; i < eventCount; i++) {
-            if (currentEventList.get(i).frame == frame) {
-                switch (AutomationEvent.AutomationEventType.values()[currentEventList.get(i).type]) {
-                    // Input events
-                    case INPUT_KEY_UP:    // param[0]: key
-                        input.keyboard.currentKeyState[currentEventList.get(i).params[0]] = false;
-                        break;
-                    case INPUT_KEY_DOWN:  // param[0]: key
-                        input.keyboard.currentKeyState[currentEventList.get(i).params[0]] = true;
-                        break;
-                    case INPUT_MOUSE_BUTTON_UP:    // param[0]: key
-                        input.mouse.currentButtonState[currentEventList.get(i).params[0]] = 0;
-                        break;
-                    case INPUT_MOUSE_BUTTON_DOWN:   // param[0]: key
-                        input.mouse.currentButtonState[currentEventList.get(i).params[0]] = 1;
-                        break;
-                    case INPUT_MOUSE_POSITION:      // param[0]: x, param[1]: y
-                        input.mouse.currentPosition.x = (float) currentEventList.get(i).params[0];
-                        input.mouse.currentPosition.y = (float) currentEventList.get(i).params[1];
-                        break;
-                    case INPUT_MOUSE_WHEEL_MOTION:   // param[0]: delta
-                        input.mouse.currentWheelMove.x = (float) currentEventList.get(i).params[0];
-                        input.mouse.currentWheelMove.y = (float) currentEventList.get(i).params[1];
-                        break;
-                    case INPUT_TOUCH_UP:     // param[0]: id
-                        input.touch.currentTouchState[currentEventList.get(i).params[0]] = false;
-                        break;
-                    case INPUT_TOUCH_DOWN:   // param[0]: id
-                        input.touch.currentTouchState[currentEventList.get(i).params[0]] = true;
-                        break;
-                    case INPUT_TOUCH_POSITION:      // param[0]: id, param[1]: x, param[2]: y
-                        input.touch.position[currentEventList.get(i).params[0]].x = (float) currentEventList.get(i).params[1];
-                        input.touch.position[currentEventList.get(i).params[0]].y = (float) currentEventList.get(i).params[2];
-                        break;
-                    case INPUT_GAMEPAD_CONNECT:     // param[0]: gamepad
-                        input.gamepad[currentEventList.get(i).params[0]].setReady(true);
-                        break;
-                    case INPUT_GAMEPAD_DISCONNECT:    // param[0]: gamepad
-                        input.gamepad[currentEventList.get(i).params[0]].setReady(false);
-                        break;
-                    case INPUT_GAMEPAD_BUTTON_UP:    // param[0]: gamepad, param[1]: button
-                        input.gamepad[currentEventList.get(i).params[0]].setCurrentButtonState(currentEventList.get(i).params[0], (byte) 0);
-                        break;
-                    case INPUT_GAMEPAD_BUTTON_DOWN:  // param[0]: gamepad, param[1]: button
-                        input.gamepad[currentEventList.get(i).params[0]].setCurrentButtonState(currentEventList.get(i).params[0], (byte) 1);
-                        break;
-                    case INPUT_GAMEPAD_AXIS_MOTION: // param[0]: gamepad, param[1]: axis, param[2]: delta
-                        input.gamepad[currentEventList.get(i).params[0]].setAxisState(currentEventList.get(i).params[0], ((float) currentEventList.get(i).params[2] / 32768.0f));
-                        break;
-                    case INPUT_GESTURE: // param[0]: gesture (enum Gesture) -> rgestures.h: GESTURES.current
-                        //TODO
-                        //GESTURES.current = currentEventList.get(i).params[0];
-                        break;
+    public void SetAutomationEventBaseFrame(int frame) {
+        time.frameCounter = frame;
+    }
 
-                    // Window events
+    /**
+     * Start recording automation events (AutomationEventList must be set)
+     */
+    public void StartAutomationEventRecording() {
+        if(SUPPORT_AUTOMATION_EVENTS) {
+            automationEventRecording = true;
+        }
+    }
+
+    /**
+     * Stop recording automation events
+     */
+    public void StopAutomationEventRecording() {
+        if(SUPPORT_AUTOMATION_EVENTS) {
+            automationEventRecording = false;
+        }
+    }
+
+    /**
+     * Play a recorded automation event
+     *
+     * @param event
+     */
+    void PlayAutomationEvent(AutomationEvent event)
+    {
+        if(SUPPORT_AUTOMATION_EVENTS) {
+            // WARNING: When should event be played? After/before/replace PollInputEvents()? -> Up to the user!
+
+            if(!automationEventRecording) {
+                switch(event.type) {
+                    // Input event
+                    case INPUT_KEY_UP:
+                        // param[0]: key
+                        input.keyboard.currentKeyState[event.params[0]] = false;
+                        break;
+                    case INPUT_KEY_DOWN:
+                        // param[0]: key
+                        input.keyboard.currentKeyState[event.params[0]] = true;
+
+                        if(!input.keyboard.previousKeyState[event.params[0]]) {
+                            if(input.keyboard.keyPressedQueueCount < MAX_KEY_PRESSED_QUEUE) {
+                                // Add character to the queue
+                                input.keyboard.keyPressedQueue[input.keyboard.keyPressedQueueCount] = event.params[0];
+                                input.keyboard.keyPressedQueueCount++;
+                            }
+                        }
+                    break;
+                    case INPUT_MOUSE_BUTTON_UP:
+                        // param[0]: key
+                        input.mouse.currentButtonState[event.params[0]] = 0;
+                        break;
+                    case INPUT_MOUSE_BUTTON_DOWN:
+                        // param[0]: key
+                        input.mouse.currentButtonState[event.params[0]] = 1;
+                        break;
+                    case INPUT_MOUSE_POSITION:
+                        // param[0]: x, param[1]: y
+                        input.mouse.currentPosition.x = (float) event.params[0];
+                        input.mouse.currentPosition.y = (float) event.params[1];
+                    break;
+                    case INPUT_MOUSE_WHEEL_MOTION:
+                        // param[0]: x delta, param[1]: y delta
+                        input.mouse.currentWheelMove.x = (float) event.params[0];
+                        input.mouse.currentWheelMove.y = (float) event.params[1];
+                    break;
+                    case INPUT_TOUCH_UP:
+                        // param[0]: id
+                        input.touch.currentTouchState[event.params[0]] = false;
+                        break;
+                    case INPUT_TOUCH_DOWN:
+                        // param[0]: id
+                        input.touch.currentTouchState[event.params[0]] = true;
+                        break;
+                    case INPUT_TOUCH_POSITION:
+                        // param[0]: id, param[1]: x, param[2]: y
+                        input.touch.position[event.params[0]].x = (float) event.params[1];
+                        input.touch.position[event.params[0]].y = (float) event.params[2];
+                    break;
+                    case INPUT_GAMEPAD_CONNECT:
+                        // param[0]: gamepad
+                        input.gamepad[event.params[0]].setReady(true);
+                        break;
+                    case INPUT_GAMEPAD_DISCONNECT:
+                        // param[0]: gamepad
+                        input.gamepad[event.params[0]].setReady(false);
+                        break;            // param[0]: gamepad
+                    case INPUT_GAMEPAD_BUTTON_UP:
+                        // param[0]: gamepad, param[1]: button
+                        input.gamepad[event.params[0]].getCurrentButtonState()[event.params[1]] = 0;
+                        break;
+                    case INPUT_GAMEPAD_BUTTON_DOWN:
+                        // param[0]: gamepad, param[1]: button
+                        input.gamepad[event.params[0]].getCurrentButtonState()[event.params[1]] = 1;
+                        break;
+                    case INPUT_GAMEPAD_AXIS_MOTION:
+                        // param[0]: gamepad, param[1]: axis, param[2]: delta
+                        input.gamepad[event.params[0]].getAxisState()[event.params[1]] = ((float) event.params[2] / 32768.0f);
+                    break;
+                    case INPUT_GESTURE:
+                        if(SUPPORT_GESTURES_SYSTEM) {
+                            context.gestures.gesturesData.current = GestureEvent.Gesture.values()[event.params[0]];
+                        }
+                        break;     // param[0]: gesture (enum Gesture) -> rgestures.h: GESTURES.current
+                    // Window event
                     case WINDOW_CLOSE:
                         window.shouldClose = true;
                         break;
@@ -2603,20 +2546,23 @@ public class rCore {
                         MinimizeWindow();
                         break;
                     case WINDOW_RESIZE:
-                        SetWindowSize(currentEventList.get(i).params[0], currentEventList.get(i).params[1]);
+                        SetWindowSize(event.params[0], event.params[1]);
                         break;
-
-                    // Custom events
+                    // Custom event
                     case ACTION_TAKE_SCREENSHOT:
-                        TakeScreenshot("screenshot" + screenshotCounter + ".png");
-                        screenshotCounter++;
-                        break;
+                        if(SUPPORT_SCREEN_CAPTURE) {
+                            TakeScreenshot(context.text.TextFormat("screenshot%03d.png", screenshotCounter));
+                            screenshotCounter++;
+                        }
+                    break;
                     case ACTION_SETTARGETFPS:
-                        SetTargetFPS(currentEventList.get(i).params[0]);
+                        SetTargetFPS(event.params[0]);
                         break;
                     default:
                         break;
                 }
+
+                context.tracelog.TRACELOG(LOG_INFO, "AUTOMATION PLAY: Frame: %d | Event type: %d | Event parameters: %d, %d, %d", event.frame, event.type, event.params[0], event.params[1], event.params[2]);
             }
         }
     }
@@ -2973,11 +2919,7 @@ public class rCore {
      * @return
      */
     public boolean IsMouseButtonDown(int button) {
-        boolean down = false;
-
-        if (input.mouse.currentButtonState[button] == 1) {
-            down = true;
-        }
+        boolean down = input.mouse.currentButtonState[button] == 1;
 
         // NOTE: Touches are considered like mouse buttons
         if (input.touch.currentTouchState[button]) {
@@ -3005,11 +2947,7 @@ public class rCore {
      * @return
      */
     public boolean IsMouseButtonReleased(int button) {
-        boolean released = false;
-
-        if ((input.mouse.getCurrentButtonState()[button] == 0) && (input.mouse.getPreviousButtonState()[button] == 1)) {
-            released = true;
-        }
+        boolean released = (input.mouse.getCurrentButtonState()[button] == 0) && (input.mouse.getPreviousButtonState()[button] == 1);
 
         // Map touches to mouse buttons checking
         if ((!input.touch.currentTouchState[button]) && (input.touch.previousTouchState[button])) {
@@ -3168,7 +3106,7 @@ public class rCore {
             position = input.touch.position[index];
         }
         else {
-            context.tracelog.TRACELOG(LOG_WARNING, "INPUT: Required touch point out of range (Max touch points: %i)", MAX_TOUCH_POINTS);
+            context.tracelog.TRACELOG(LOG_WARNING, "INPUT: Required touch point out of range (Max touch points: %d)", MAX_TOUCH_POINTS);
         }
 
         return position;
@@ -3251,6 +3189,269 @@ public class rCore {
      */
     public void PollInputEvents() {
         platform.PollInputEvents();
+    }
+    
+    /**
+     * Automation event recording </br>
+     * Checking events in current frame and save them into currentEventList </br>
+     * NOTE: Recording is by default done at EndDrawing(), before PollInputEvents() </br>
+     */
+    void RecordAutomationEvent() {
+        if (currentEventList.count == currentEventList.capacity) return;
+
+        // Keyboard input events recording
+        //-------------------------------------------------------------------------------------
+        for (int key = 0; key < MAX_KEYBOARD_KEYS; key++) {
+            // Event type: INPUT_KEY_UP (only saved once)
+            if (input.keyboard.previousKeyState[key] && !input.keyboard.currentKeyState[key]) {
+                currentEventList.events[currentEventList.count].frame = time.frameCounter;
+                currentEventList.events[currentEventList.count].type = INPUT_KEY_UP.ordinal();
+                currentEventList.events[currentEventList.count].params[0] = key;
+                currentEventList.events[currentEventList.count].params[1] = 0;
+                currentEventList.events[currentEventList.count].params[2] = 0;
+
+                context.tracelog.TRACELOG(LOG_INFO, "AUTOMATION: Frame: %d | Event type: INPUT_KEY_UP | Event parameters: %d, %d, %d", currentEventList.events[currentEventList.count].frame, currentEventList.events[currentEventList.count].params[0], currentEventList.events[currentEventList.count].params[1], currentEventList.events[currentEventList.count].params[2]);
+                currentEventList.count++;
+            }
+
+            if (currentEventList.count == currentEventList.capacity) {
+                return;    // Security check
+            }
+
+            // Event type: INPUT_KEY_DOWN
+            if (input.keyboard.currentKeyState[key]) {
+                currentEventList.events[currentEventList.count].frame = time.frameCounter;
+                currentEventList.events[currentEventList.count].type = INPUT_KEY_DOWN.ordinal();
+                currentEventList.events[currentEventList.count].params[0] = key;
+                currentEventList.events[currentEventList.count].params[1] = 0;
+                currentEventList.events[currentEventList.count].params[2] = 0;
+
+                context.tracelog.TRACELOG(LOG_INFO, "AUTOMATION: Frame: %d | Event type: INPUT_KEY_DOWN | Event parameters: %d, %d, %d", currentEventList.events[currentEventList.count].frame, currentEventList.events[currentEventList.count].params[0], currentEventList.events[currentEventList.count].params[1], currentEventList.events[currentEventList.count].params[2]);
+                currentEventList.count++;
+            }
+
+            if (currentEventList.count == currentEventList.capacity) {
+                return;    // Security check
+            }
+        }
+        //-------------------------------------------------------------------------------------
+
+        // Mouse input currentEventList.events recording
+        //-------------------------------------------------------------------------------------
+        for (int button = 0; button < MAX_MOUSE_BUTTONS; button++) {
+            // Event type: INPUT_MOUSE_BUTTON_UP
+            if (input.mouse.previousButtonState[button] == 1 && input.mouse.currentButtonState[button] != 1) {
+                currentEventList.events[currentEventList.count].frame = time.frameCounter;
+                currentEventList.events[currentEventList.count].type = INPUT_MOUSE_BUTTON_UP.ordinal();
+                currentEventList.events[currentEventList.count].params[0] = button;
+                currentEventList.events[currentEventList.count].params[1] = 0;
+                currentEventList.events[currentEventList.count].params[2] = 0;
+
+                context.tracelog.TRACELOG(LOG_INFO, "AUTOMATION: Frame: %d | Event type: INPUT_MOUSE_BUTTON_UP | Event parameters: %d, %d, %d", currentEventList.events[currentEventList.count].frame, currentEventList.events[currentEventList.count].params[0], currentEventList.events[currentEventList.count].params[1], currentEventList.events[currentEventList.count].params[2]);
+                currentEventList.count++;
+            }
+
+            if (currentEventList.count == currentEventList.capacity) {
+                return;    // Security check
+            }
+
+            // Event type: INPUT_MOUSE_BUTTON_DOWN
+            if (input.mouse.currentButtonState[button] == 1) {
+                currentEventList.events[currentEventList.count].frame = time.frameCounter;
+                currentEventList.events[currentEventList.count].type = INPUT_MOUSE_BUTTON_DOWN.ordinal();
+                currentEventList.events[currentEventList.count].params[0] = button;
+                currentEventList.events[currentEventList.count].params[1] = 0;
+                currentEventList.events[currentEventList.count].params[2] = 0;
+
+                context.tracelog.TRACELOG(LOG_INFO, "AUTOMATION: Frame: %d | Event type: INPUT_MOUSE_BUTTON_DOWN | Event parameters: %d, %d, %d", currentEventList.events[currentEventList.count].frame, currentEventList.events[currentEventList.count].params[0], currentEventList.events[currentEventList.count].params[1], currentEventList.events[currentEventList.count].params[2]);
+                currentEventList.count++;
+            }
+
+            if (currentEventList.count == currentEventList.capacity) {
+                return;    // Security check
+            }
+        }
+
+        // Event type: INPUT_MOUSE_POSITION (only saved if changed)
+        if (((int)input.mouse.currentPosition.x != (int)input.mouse.previousPosition.x) || ((int)input.mouse.currentPosition.y != (int)input.mouse.previousPosition.y)) {
+            currentEventList.events[currentEventList.count].frame = time.frameCounter;
+            currentEventList.events[currentEventList.count].type = INPUT_MOUSE_POSITION.ordinal();
+            currentEventList.events[currentEventList.count].params[0] = (int)input.mouse.currentPosition.x;
+            currentEventList.events[currentEventList.count].params[1] = (int)input.mouse.currentPosition.y;
+            currentEventList.events[currentEventList.count].params[2] = 0;
+
+            context.tracelog.TRACELOG(LOG_INFO, "AUTOMATION: Frame: %d | Event type: INPUT_MOUSE_POSITION | Event parameters: %d, %d, %d", currentEventList.events[currentEventList.count].frame, currentEventList.events[currentEventList.count].params[0], currentEventList.events[currentEventList.count].params[1], currentEventList.events[currentEventList.count].params[2]);
+            currentEventList.count++;
+
+            if (currentEventList.count == currentEventList.capacity) {
+                return;    // Security check
+            }
+        }
+
+        // Event type: INPUT_MOUSE_WHEEL_MOTION
+        if (((int)input.mouse.currentWheelMove.x != (int)input.mouse.previousWheelMove.x) || ((int)input.mouse.currentWheelMove.y != (int)input.mouse.previousWheelMove.y)) {
+            currentEventList.events[currentEventList.count].frame = time.frameCounter;
+            currentEventList.events[currentEventList.count].type = INPUT_MOUSE_WHEEL_MOTION.ordinal();
+            currentEventList.events[currentEventList.count].params[0] = (int)input.mouse.currentWheelMove.x;
+            currentEventList.events[currentEventList.count].params[1] = (int)input.mouse.currentWheelMove.y;
+            currentEventList.events[currentEventList.count].params[2] = 0;
+
+            context.tracelog.TRACELOG(LOG_INFO, "AUTOMATION: Frame: %d | Event type: INPUT_MOUSE_WHEEL_MOTION | Event parameters: %d, %d, %d", currentEventList.events[currentEventList.count].frame, currentEventList.events[currentEventList.count].params[0], currentEventList.events[currentEventList.count].params[1], currentEventList.events[currentEventList.count].params[2]);
+            currentEventList.count++;
+
+            if (currentEventList.count == currentEventList.capacity) {
+                return;    // Security check
+            }
+        }
+        //-------------------------------------------------------------------------------------
+
+        // Touch input currentEventList.events recording
+        //-------------------------------------------------------------------------------------
+        for (int id = 0; id < MAX_TOUCH_POINTS; id++) {
+            // Event type: INPUT_TOUCH_UP
+            if (input.touch.previousTouchState[id] && !input.touch.currentTouchState[id]) {
+                currentEventList.events[currentEventList.count].frame = time.frameCounter;
+                currentEventList.events[currentEventList.count].type = INPUT_TOUCH_UP.ordinal();
+                currentEventList.events[currentEventList.count].params[0] = id;
+                currentEventList.events[currentEventList.count].params[1] = 0;
+                currentEventList.events[currentEventList.count].params[2] = 0;
+
+                context.tracelog.TRACELOG(LOG_INFO, "AUTOMATION: Frame: %d | Event type: INPUT_TOUCH_UP | Event parameters: %d, %d, %d", currentEventList.events[currentEventList.count].frame, currentEventList.events[currentEventList.count].params[0], currentEventList.events[currentEventList.count].params[1], currentEventList.events[currentEventList.count].params[2]);
+                currentEventList.count++;
+            }
+
+            if (currentEventList.count == currentEventList.capacity) {
+                return;    // Security check
+            }
+
+            // Event type: INPUT_TOUCH_DOWN
+            if (input.touch.currentTouchState[id]) {
+                currentEventList.events[currentEventList.count].frame = time.frameCounter;
+                currentEventList.events[currentEventList.count].type = INPUT_TOUCH_DOWN.ordinal();
+                currentEventList.events[currentEventList.count].params[0] = id;
+                currentEventList.events[currentEventList.count].params[1] = 0;
+                currentEventList.events[currentEventList.count].params[2] = 0;
+
+                context.tracelog.TRACELOG(LOG_INFO, "AUTOMATION: Frame: %d | Event type: INPUT_TOUCH_DOWN | Event parameters: %d, %d, %d", currentEventList.events[currentEventList.count].frame, currentEventList.events[currentEventList.count].params[0], currentEventList.events[currentEventList.count].params[1], currentEventList.events[currentEventList.count].params[2]);
+                currentEventList.count++;
+            }
+
+            if (currentEventList.count == currentEventList.capacity) {
+                return;    // Security check
+            }
+
+            // Event type: INPUT_TOUCH_POSITION
+            if (((int)input.touch.position[id].x != (int)input.touch.previousPosition[id].x) || ((int)input.touch.position[id].y != (int)input.touch.previousPosition[id].y)) {
+                currentEventList.events[currentEventList.count].frame = time.frameCounter;
+                currentEventList.events[currentEventList.count].type = INPUT_TOUCH_POSITION.ordinal();
+                currentEventList.events[currentEventList.count].params[0] = id;
+                currentEventList.events[currentEventList.count].params[1] = (int)input.touch.position[id].x;
+                currentEventList.events[currentEventList.count].params[2] = (int)input.touch.position[id].y;
+
+                context.tracelog.TRACELOG(LOG_INFO, "AUTOMATION: Frame: %d | Event type: INPUT_TOUCH_POSITION | Event parameters: %d, %d, %d", currentEventList.events[currentEventList.count].frame, currentEventList.events[currentEventList.count].params[0], currentEventList.events[currentEventList.count].params[1], currentEventList.events[currentEventList.count].params[2]);
+                currentEventList.count++;
+            }
+
+            if (currentEventList.count == currentEventList.capacity) {
+                return;    // Security check
+            }
+        }
+        //-------------------------------------------------------------------------------------
+
+        // Gamepad input currentEventList.events recording
+        //-------------------------------------------------------------------------------------
+        for (int gamepad = 0; gamepad < MAX_GAMEPADS; gamepad++) {
+            // Event type: INPUT_GAMEPAD_CONNECT
+            /*
+            if ((input.gamepad[gamepad].currentState[gamepad] != input.gamepad[gamepad].previousState[gamepad]) && (input.gamepad[gamepad].currentState[gamepad])) // Check if changed to ready
+            {
+                // TODO: Automation event: Save gamepad connect event
+            }
+            */
+    
+            // Event type: INPUT_GAMEPAD_DISCONNECT
+            /*
+            if ((input.gamepad[gamepad].currentState[gamepad] != input.gamepad[gamepad].previousState[gamepad]) && (!input.gamepad[gamepad].currentState[gamepad])) // Check if changed to not-ready
+            {
+                // TODO: Automation event: Save gamepad disconnect event
+            }
+            */
+
+            for (int button = 0; button < MAX_GAMEPAD_BUTTONS; button++) {
+                // Event type: INPUT_GAMEPAD_BUTTON_UP
+                if (input.gamepad[gamepad].getPreviousButtonState()[button] != 1 && input.gamepad[gamepad].getCurrentButtonState()[button] != 1) {
+                    currentEventList.events[currentEventList.count].frame = time.frameCounter;
+                    currentEventList.events[currentEventList.count].type = INPUT_GAMEPAD_BUTTON_UP.ordinal();
+                    currentEventList.events[currentEventList.count].params[0] = gamepad;
+                    currentEventList.events[currentEventList.count].params[1] = button;
+                    currentEventList.events[currentEventList.count].params[2] = 0;
+
+                    context.tracelog.TRACELOG(LOG_INFO, "AUTOMATION: Frame: %d | Event type: INPUT_GAMEPAD_BUTTON_UP | Event parameters: %d, %d, %d", currentEventList.events[currentEventList.count].frame, currentEventList.events[currentEventList.count].params[0], currentEventList.events[currentEventList.count].params[1], currentEventList.events[currentEventList.count].params[2]);
+                    currentEventList.count++;
+                }
+
+                if (currentEventList.count == currentEventList.capacity) {
+                    return;    // Security check
+                }
+
+                // Event type: INPUT_GAMEPAD_BUTTON_DOWN
+                if (input.gamepad[gamepad].getCurrentButtonState()[button] == 1) {
+                    currentEventList.events[currentEventList.count].frame = time.frameCounter;
+                    currentEventList.events[currentEventList.count].type = INPUT_GAMEPAD_BUTTON_DOWN.ordinal();
+                    currentEventList.events[currentEventList.count].params[0] = gamepad;
+                    currentEventList.events[currentEventList.count].params[1] = button;
+                    currentEventList.events[currentEventList.count].params[2] = 0;
+
+                    context.tracelog.TRACELOG(LOG_INFO, "AUTOMATION: Frame: %d | Event type: INPUT_GAMEPAD_BUTTON_DOWN | Event parameters: %d, %d, %d", currentEventList.events[currentEventList.count].frame, currentEventList.events[currentEventList.count].params[0], currentEventList.events[currentEventList.count].params[1], currentEventList.events[currentEventList.count].params[2]);
+                    currentEventList.count++;
+                }
+
+                if (currentEventList.count == currentEventList.capacity) {
+                    return;    // Security check
+                }
+            }
+
+            for (int axis = 0; axis < MAX_GAMEPAD_AXIS; axis++) {
+                // Event type: INPUT_GAMEPAD_AXIS_MOTION
+                float defaultMovement = ((axis == GAMEPAD_AXIS_LEFT_TRIGGER.GetValue()) || (axis == GAMEPAD_AXIS_RIGHT_TRIGGER.GetValue()))? -1.0f : 0.0f;
+                if (GetGamepadAxisMovement(gamepad, axis) != defaultMovement) {
+                    currentEventList.events[currentEventList.count].frame = time.frameCounter;
+                    currentEventList.events[currentEventList.count].type = INPUT_GAMEPAD_AXIS_MOTION.ordinal();
+                    currentEventList.events[currentEventList.count].params[0] = gamepad;
+                    currentEventList.events[currentEventList.count].params[1] = axis;
+                    currentEventList.events[currentEventList.count].params[2] = (int)(input.gamepad[gamepad].getAxisState()[axis]*32768.0f);
+
+                    context.tracelog.TRACELOG(LOG_INFO, "AUTOMATION: Frame: %d | Event type: INPUT_GAMEPAD_AXIS_MOTION | Event parameters: %d, %d, %d", currentEventList.events[currentEventList.count].frame, currentEventList.events[currentEventList.count].params[0], currentEventList.events[currentEventList.count].params[1], currentEventList.events[currentEventList.count].params[2]);
+                    currentEventList.count++;
+                }
+
+                if (currentEventList.count == currentEventList.capacity) {
+                    return;    // Security check
+                }
+            }
+        }
+        //-------------------------------------------------------------------------------------
+
+        if(SUPPORT_GESTURES_SYSTEM) {
+            // Gestures input currentEventList.events recording
+            //-------------------------------------------------------------------------------------
+            if(context.gestures.gesturesData.current != GESTURE_NONE) {
+                // Event type: INPUT_GESTURE
+                currentEventList.events[currentEventList.count].frame = time.frameCounter;
+                currentEventList.events[currentEventList.count].type = INPUT_GESTURE.ordinal();
+                currentEventList.events[currentEventList.count].params[0] = context.gestures.gesturesData.current.getFlag();
+                currentEventList.events[currentEventList.count].params[1] = 0;
+                currentEventList.events[currentEventList.count].params[2] = 0;
+        
+                context.tracelog.TRACELOG(LOG_INFO, "AUTOMATION: Frame: %d | Event type: INPUT_GESTURE | Event parameters: %d, %d, %d", currentEventList.events[currentEventList.count].frame, currentEventList.events[currentEventList.count].params[0], currentEventList.events[currentEventList.count].params[1], currentEventList.events[currentEventList.count].params[2]);
+                currentEventList.count++;
+        
+                if(currentEventList.count == currentEventList.capacity) {
+                    return;    // Security check
+                }
+            }
+            //-------------------------------------------------------------------------------------
+        }
     }
 
 }

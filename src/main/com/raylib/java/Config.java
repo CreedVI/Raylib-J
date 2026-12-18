@@ -180,6 +180,10 @@ public class Config{
      * Max size allocated for decompression in MB
      */
     public final static int MAX_DECOMPRESSION_SIZE = 64;
+    /**
+     * Maximum number of automation events to record
+     */
+    public final static int MAX_AUTOMATION_EVENTS = 16384;
 
 
     //------------------------------------------------------------------------------------
