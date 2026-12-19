@@ -16,6 +16,7 @@ import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.IntBuffer;
 import java.util.Arrays;
+import java.util.Locale;
 
 import static com.raylib.java.Config.*;
 import static com.raylib.java.core.tracelog.TraceLog.TracelogType.*;
@@ -391,11 +392,10 @@ public class rText {
         return font;
     }
 
-    //
-    // NOTE: You can pass an array with desired characters,
-
     /**
-     * Load Font from TTF of BDF font file with generation parameters
+     * Load font from file with defined codepoints and generation size </br>
+     * NOTE: NULL for codepoints and 0 for codepointCount to load the default character set (32..126), </br>
+     * font size is provided in pixels height </br>
      *
      * @param fileName       Name of font file to load, must be .fnt or .bdf format
      * @param fontSize       Default size of font
@@ -437,9 +437,6 @@ public class rText {
         int charSpacing;
         int lineSpacing;
 
-        int x = 0;
-        int y;
-
         // Allocate a temporal arrays for glyphs data measures,
         // once the actual number of glyphs is obtained, copy data to a sized array
         int[] tempCharValues = new int[MAX_GLYPHS_FROM_IMAGE];
@@ -451,6 +448,8 @@ public class rText {
         Color[] pixels = Color.FromPixels(context.textures.LoadImageColors(image));
 
         // Parse image data to get charSpacing and lineSpacing
+        int x = 0;
+        int y = 0;
         for (y = 0; y < image.getHeight(); y++) {
             for (x = 0; x < image.getWidth(); x++) {
                 if (!ColorEqual(pixels != null ? pixels[y * image.getWidth() + x] : null, key)) {
@@ -463,8 +462,10 @@ public class rText {
             }
         }
 
+        // Security check
         if ((x == 0) || (y == 0)) {
-            return font; // Security check
+            context.textures.UnloadImageColors(pixels);
+            return font;
         }
 
         charSpacing = x;
@@ -614,10 +615,12 @@ public class rText {
                 context.tracelog.TRACELOG(LOG_INFO, "FONT: Data loaded successfully (%d pixel size | %d glyphs)", font.baseSize, font.glyphCount);
             }
             else {
+                context.tracelog.TRACELOG(LOG_WARNING, "FONT: Font is not supported by LoadFontEx/LoadFontFromMemory or no glyphs found, reverted to default font");
                 font = GetFontDefault();
             }
         }
         else {
+            context.tracelog.TRACELOG(LOG_WARNING, "FONT: Font is not supported by LoadFontEx/LoadFontFromMemory or no glyphs found, reverted to default font");
             font = GetFontDefault();
         }
 
@@ -625,7 +628,7 @@ public class rText {
     }
 
     /**
-     * Check if a font is valid (font data loaded) <br/>
+     * Check if font is valid (font data loaded) <br/>
      * WARNING: GPU texture not checked
      *
      * @param font Font to be evaluated.
@@ -674,7 +677,6 @@ public class rText {
                     boolean genFontChars = false;
                     STBTTFontinfo fontInfo = STBTTFontinfo.create();
 
-                    // TODO: Should a shallow copy be created to avoid "dealing" with a const user array?
                     int[] requiredCodepoints = codepoints;
 
                     // Initialize font for data reading
@@ -731,7 +733,7 @@ public class rText {
                             //      stbtt_GetCodepointBitmapBox()        -- how big the bitmap must be
                             //      stbtt_MakeCodepointBitmap()          -- renders into a provided bitmap
 
-                            // Check if a glyph is available in the font
+                            // Check if glyph is available in the font
                             // WARNING: if (index == 0), glyph not found, it could fallback to default .notdef glyph (if defined in font)
                             int index = stbtt_FindGlyphIndex(fontInfo, cp);
 
@@ -785,9 +787,26 @@ public class rText {
                                 }
                                 //else TRACELOG(LOG_WARNING, "FONT: Glyph [0x%08x] has no image data available", cp); // Only reported for 0x20 and 0x3000
 
-                                // Create an empty image for Space character (0x20), useful for sprite font generation
-                                // NOTE: Another space to consider: 0x3000 (CJK - Ideographic Space)
-                                if ((cp == 0x20) || (cp == 0x3000)) {
+                                // Create an empty image for Unicode space characters, useful for sprite font generation
+                                if (
+                                    (cp == 0x20)   || // ASCII space
+                                    (cp == 0xA0)   || // No-break space
+                                    (cp == 0x1680) || // Ogham Space Mark
+                                    (cp == 0x2000) || // En Quad
+                                    (cp == 0x2001) || // Em Quad
+                                    (cp == 0x2002) || // En Space
+                                    (cp == 0x2003) || // Em Space
+                                    (cp == 0x2004) || // Three-per-em Space
+                                    (cp == 0x2005) || // Four-per-em Space
+                                    (cp == 0x2006) || // Six-per-em Space
+                                    (cp == 0x2007) || // Figure Space
+                                    (cp == 0x2008) || // Punctuation Space
+                                    (cp == 0x2009) || // Thin Space
+                                    (cp == 0x200A) || // Hair Space
+                                    (cp == 0x202F) || // Narrow No-break Space
+                                    (cp == 0x205F) || // Medium Mathematical Space
+                                    (cp == 0x3000)    // Ideographic Space
+                                ) {
                                     IntBuffer xAdvanceBuffer = stack.callocInt(1);
                                     stbtt_GetCodepointHMetrics(fontInfo, cp, xAdvanceBuffer, null);
                                     glyphs[k].advanceX = (int) ((float) xAdvanceBuffer.get(0) * scaleFactor);
@@ -1736,7 +1755,7 @@ public class rText {
     //can't really copy from one memory address to another...
 
     /**
-     * Check if two text string are equal
+     * Check if two text strings are equal
      *
      * @param text1
      * @param text2
@@ -1766,6 +1785,28 @@ public class rText {
     }
 
     /**
+     * Remove text spaces, concat words
+     *
+     * @param text
+     * @return {@code text} with space characters removed
+     */
+    public String TextRemoveSpaces(String text) {
+        return text.replace( " ", "");
+    }
+
+    /**
+     * Get text between two strings
+     *
+     * @param text
+     * @param begin
+     * @param end
+     * @return
+     */
+    public String GetTextBetween(String text, String begin, String end) {
+        return text.substring(text.indexOf(begin), text.indexOf(end));
+    }
+
+    /**
      * Replace text string
      *
      * @param text
@@ -1776,6 +1817,27 @@ public class rText {
      */
     public String TextReplace(String text, String replace, String by) {
         return text.replace(replace, by);
+    }
+
+    /**
+     * Replace text between two specific strings </br>
+     * Note: if {@code (replacement == null)}, removes "begin" [ ] "end" text
+     *
+     * @param text
+     * @param begin
+     * @param end
+     * @param replacement
+     * @return
+     */
+    public String TextReplaceBetween(String text, String begin, String end, String replacement) {
+
+        String result;
+
+        result = text.substring(0, text.indexOf(begin));
+        result += replacement;
+        result += text.substring(text.indexOf(end));
+
+        return result;
     }
 
     /**
@@ -1874,7 +1936,7 @@ public class rText {
     /**
      * Get Pascal case notation version of provided string
      *
-     * @param text
+     * @param text String to format
      * @return {@code text} AsAPascalCasedString
      */
     public String TextToPascal(String text) {
@@ -1888,8 +1950,69 @@ public class rText {
                     buffer[i] = text.charAt(j);
                 }
                 else {
-                    j++;
-                    buffer[i] = text.toUpperCase().charAt(j);
+                    while (buffer[j] == '_') {
+                        j++;     // Skip one or more separators
+                    }
+                    if (buffer[j] == '\0') {
+                        break;     // Text ends on a separator, nothing left to copy
+                    }
+
+                    if ((buffer[j] >= 'a') && (buffer[j] <= 'z')) {
+                        buffer[i] = (char) (buffer[j] - 32);
+                    }
+                    else {
+                        buffer[i] = buffer[j];       // Character can not be upper-cased, copy it as is
+                    }
+                }
+            }
+            else {
+                buffer[i] = '\0';
+                break;
+            }
+        }
+
+        return Arrays.toString(buffer);
+    }
+
+    /**
+     * Get snake case notation version of provided string
+     *
+     * @param text String to format
+     * @return {@code text} as_snake_case_string
+     */
+    public String TextToSnake(String text) {
+        return text.toLowerCase().replace(" ", "_");
+    }
+
+    /**
+     * Get camel case notation version of provided string
+     * @param text String to format
+     * @return {@code text} asCamelCase
+     */
+    public String TextToCamel(String text) {
+        char[] buffer = new char[MAX_TEXT_BUFFER_LENGTH];
+
+        buffer[0] = text.toLowerCase().charAt(0);
+
+        for (int i = 1, j = 1; i < MAX_TEXT_BUFFER_LENGTH; i++, j++) {
+            if (text.charAt(j) != '\0') {
+                if (text.charAt(j) != '_') {
+                    buffer[i] = text.charAt(j);
+                }
+                else {
+                    while (buffer[j] == '_') {
+                        j++;     // Skip one or more separators
+                    }
+                    if (buffer[j] == '\0') {
+                        break;     // Text ends on a separator, nothing left to copy
+                    }
+
+                    if ((buffer[j] >= 'a') && (buffer[j] <= 'z')) {
+                        buffer[i] = (char) (buffer[j] - 32);
+                    }
+                    else {
+                        buffer[i] = buffer[j];       // Character can not be upper-cased, copy it as is
+                    }
                 }
             }
             else {
@@ -2590,6 +2713,7 @@ public class rText {
                     fontBBh = Integer.parseInt(tmp[2]);
                     fontBBxoff0 = Integer.parseInt(tmp[3]);
                     fontBByoff0 = Integer.parseInt(tmp[4]);
+                    fontAscent = fontBBh + fontBByoff0; // Default if FONT_ASCENT property is not provided
                     continue;
                 }
 
